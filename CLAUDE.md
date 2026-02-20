@@ -35,6 +35,10 @@ powershell -Command ".venv\Scripts\python.exe -m aurora 2>&1"
 Runtime: Python 3.9+ stdlib only (no external deps).
 Dev: pytest (installed in venv).
 
+### Changelog
+
+**Always update `CHANGELOG.md`** when making user-visible changes (new features, bug fixes, balance tweaks, removed mechanics). Follow [Keep a Changelog](https://keepachangelog.com/) format. Group entries under Added/Changed/Fixed/Removed. Add an `[Unreleased]` section for in-progress work; promote it to a versioned section on release.
+
 ---
 
 ## Development Environment Notes
