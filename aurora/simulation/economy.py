@@ -14,7 +14,7 @@ FOOD_PER_CAPITA = 0.012
 LS_PER_CAPITA = 0.01
 CG_PER_CAPITA = 0.008
 WORKERS_PER_INSTALLATION = 0.5
-INSTALLATION_COST = 50.0
+INSTALLATION_COST = 20.0
 BASE_WAGE = 1.0
 BASE_PRICE = 1.0
 BASE_CIVILIAN_RATE = 8.0  # tons output per installation per year
@@ -205,7 +205,8 @@ class EconomyProcessor:
                 sector.profitability = 0.0
                 continue
 
-            labor_cost = sector.employed * colony.market.wage_level
+            # Labor cost must be per-tick like revenue and input costs
+            labor_cost = sector.employed * colony.market.wage_level * tick_fraction
 
             if sector.sector_type == CivilianSectorType.AGRICULTURE:
                 output = sector.installations * BASE_CIVILIAN_RATE * colony.habitability * tick_fraction
@@ -274,7 +275,7 @@ class EconomyProcessor:
     def _capital_decay(self, colony: Colony) -> list[str]:
         events = []
         for sector in colony.civilian_sectors:
-            if sector.unprofitable_ticks >= 10 and sector.installations > 0:
+            if sector.unprofitable_ticks >= 20 and sector.installations > 0:
                 sector.installations -= 1
                 sector.unprofitable_ticks = 0
                 events.append(

@@ -2,6 +2,16 @@
 
 All notable changes to Stellar Echoes are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.1.1] — 2026-02-20
+
+### Fixed
+- Civilian economy collapse: labor cost in profitability calculation was not scaled by tick_fraction, making it ~180x too large relative to per-tick revenue — sectors appeared unprofitable even when producing well
+- Capital decay threshold increased from 10 to 20 unprofitable ticks, giving sectors more resilience against temporary downturns
+
+### Changed
+- Civilian installation cost reduced from 50 to 20 resource-equivalent units, allowing organic civilian growth within reasonable timeframes
+- Starting civilian sectors now begin with modest accumulated capital (agriculture: 5, consumer goods: 3, processing: 2)
+
 ## [0.1.0] — 2026-02-20
 
 ### Added

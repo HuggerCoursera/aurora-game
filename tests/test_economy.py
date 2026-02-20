@@ -109,8 +109,17 @@ class TestEconomyProcessor(unittest.TestCase):
     def test_capital_decay_unprofitable(self):
         colony = self._colony()
         cg = colony.get_sector(CivilianSectorType.CONSUMER_GOODS)
-        cg.unprofitable_ticks = 10
+        # Simulate a sector that has been unprofitable for a long time:
+        # massive state labor demand leaves no civilian workers → high wages,
+        # zero production → negative profitability sustained for 21+ ticks
+        cg.unprofitable_ticks = 21
         cg.profitability = -1.0
+        # Create extreme labor scarcity: many state installations, tiny workforce
+        colony.installations[InstallationType.EXTRACTOR] = 500
+        colony.workforce.unskilled = 10.0
+        colony.workforce.skilled = 0.0
+        colony.workforce.specialist = 0.0
+        colony.demographics.working_age = 10.0
         old_inst = cg.installations
 
         random.seed(999)

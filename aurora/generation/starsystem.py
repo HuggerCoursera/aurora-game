@@ -218,9 +218,9 @@ def create_new_game(seed: int | None = None) -> GameState:
             InstallationType.TRAINING_CENTER: 3,
         },
         civilian_sectors=[
-            CivilianSector(sector_type=CivilianSectorType.AGRICULTURE, installations=5, employed=2.5),
-            CivilianSector(sector_type=CivilianSectorType.CONSUMER_GOODS, installations=3, employed=1.5),
-            CivilianSector(sector_type=CivilianSectorType.PROCESSING, installations=2, employed=1.0),
+            CivilianSector(sector_type=CivilianSectorType.AGRICULTURE, installations=5, employed=2.5, accumulated_capital=5.0),
+            CivilianSector(sector_type=CivilianSectorType.CONSUMER_GOODS, installations=3, employed=1.5, accumulated_capital=3.0),
+            CivilianSector(sector_type=CivilianSectorType.PROCESSING, installations=2, employed=1.0, accumulated_capital=2.0),
         ],
         market=Market(),
         stockpile=stockpile,
