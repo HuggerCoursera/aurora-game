@@ -45,14 +45,14 @@ class TestRefinementProcessor(unittest.TestCase):
         colony.stockpile.raw[ResourceType.FERRITE] = 10000.0
         colony.stockpile.refined[ResourceType.FERRITE] = 0.0
 
-        colony.installations[InstallationType.REFINERY] = 5
+        colony.state_installations[InstallationType.REFINERY] = 5
         self.processor.process(self.state)
         refined_5 = colony.stockpile.refined[ResourceType.FERRITE]
 
         # Reset
         colony.stockpile.raw[ResourceType.FERRITE] = 10000.0
         colony.stockpile.refined[ResourceType.FERRITE] = 0.0
-        colony.installations[InstallationType.REFINERY] = 20
+        colony.state_installations[InstallationType.REFINERY] = 20
         self.processor.process(self.state)
         refined_20 = colony.stockpile.refined[ResourceType.FERRITE]
 
@@ -60,7 +60,7 @@ class TestRefinementProcessor(unittest.TestCase):
 
     def test_no_refineries_no_refinement(self):
         colony = self.state.colonies[0]
-        colony.installations[InstallationType.REFINERY] = 0
+        colony.state_installations[InstallationType.REFINERY] = 0
         colony.stockpile.raw[ResourceType.FERRITE] = 500.0
         old_refined = colony.stockpile.refined[ResourceType.FERRITE]
 

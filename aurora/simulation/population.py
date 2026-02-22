@@ -68,7 +68,7 @@ class PopulationProcessor:
 
             # 5. Training
             morale = colony.morale.value
-            centers = colony.installations.get(InstallationType.TRAINING_CENTER, 0)
+            centers = colony.state_installations.get(InstallationType.TRAINING_CENTER, 0)
 
             if morale >= 0.3 and centers > 0:
                 tech_bonus = 1.0 + state.tech_tree.get_effective_bonus("advanced_training", "training_bonus")

@@ -5,7 +5,6 @@ import unittest
 from aurora.generation.starsystem import generate_system, create_new_game
 from aurora.models.body import BodyType
 from aurora.models.colony import InstallationType
-from aurora.models.economy import CivilianSectorType
 
 
 class TestGenerateSystem(unittest.TestCase):
@@ -26,8 +25,7 @@ class TestGenerateSystem(unittest.TestCase):
         sys = generate_system(seed=42)
         for b in sys.bodies:
             if b.body_type != BodyType.STAR:
-                # Most non-star bodies should have deposits (some moons might not due to RNG)
-                pass  # generation is probabilistic, just check it doesn't crash
+                pass  # generation is probabilistic
 
     def test_deterministic_with_seed(self):
         s1 = generate_system(seed=123)
@@ -56,24 +54,20 @@ class TestCreateNewGame(unittest.TestCase):
     def test_starting_installations(self):
         state = create_new_game(seed=42)
         colony = state.colonies[0]
-        self.assertEqual(colony.installations[InstallationType.EXTRACTOR], 20)
-        self.assertEqual(colony.installations[InstallationType.REFINERY], 10)
-        self.assertEqual(colony.installations[InstallationType.FACTORY], 10)
-        self.assertEqual(colony.installations[InstallationType.RESEARCH_LAB], 5)
-        self.assertEqual(colony.installations[InstallationType.TRAINING_CENTER], 3)
+        self.assertEqual(colony.state_installations[InstallationType.EXTRACTOR], 20)
+        self.assertEqual(colony.state_installations[InstallationType.REFINERY], 10)
+        self.assertEqual(colony.state_installations[InstallationType.FACTORY], 10)
+        self.assertEqual(colony.state_installations[InstallationType.RESEARCH_LAB], 5)
+        self.assertEqual(colony.state_installations[InstallationType.TRAINING_CENTER], 3)
 
-    def test_civilian_sectors(self):
+    def test_private_sector(self):
         state = create_new_game(seed=42)
         colony = state.colonies[0]
-        self.assertEqual(len(colony.civilian_sectors), 3)
-        types = {s.sector_type for s in colony.civilian_sectors}
-        self.assertIn(CivilianSectorType.AGRICULTURE, types)
-        self.assertIn(CivilianSectorType.CONSUMER_GOODS, types)
-        self.assertIn(CivilianSectorType.PROCESSING, types)
-
-        agri = colony.get_sector(CivilianSectorType.AGRICULTURE)
-        self.assertEqual(agri.installations, 5)
-        self.assertGreater(agri.employed, 0)
+        ps = colony.private_sector
+        self.assertEqual(ps.get(InstallationType.FARM).count, 5)
+        self.assertEqual(ps.get(InstallationType.CONSUMER_FACTORY).count, 3)
+        self.assertEqual(ps.get(InstallationType.REFINERY).count, 2)
+        self.assertGreater(ps.get(InstallationType.FARM).employed, 0)
 
     def test_starting_stockpile(self):
         state = create_new_game(seed=42)
@@ -102,6 +96,20 @@ class TestCreateNewGame(unittest.TestCase):
         from datetime import date
         self.assertEqual(state.current_date, date(2250, 1, 1))
         self.assertEqual(state.tick_days, 5)
+
+    def test_ship_designs_loaded(self):
+        state = create_new_game(seed=42)
+        self.assertGreater(len(state.ship_designs), 0)
+
+    def test_treasury_initialized(self):
+        state = create_new_game(seed=42)
+        colony = state.colonies[0]
+        self.assertEqual(colony.treasury.balance, 100.0)
+
+    def test_system_finance_initialized(self):
+        state = create_new_game(seed=42)
+        self.assertIsNotNone(state.system_finance)
+        self.assertEqual(state.system_finance.capital_pool, 0.0)
 
 
 if __name__ == "__main__":

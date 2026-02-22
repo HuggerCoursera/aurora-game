@@ -12,7 +12,8 @@ from aurora.models.colony import (
     Colony, Demographics, Workforce, Morale, ColonyNeeds,
     InstallationType, BuildOrder,
 )
-from aurora.models.economy import CivilianSector, CivilianSectorType, Market
+from aurora.models.economy import PrivateSector, PrivateInstallations, Treasury, Market
+from aurora.models.ships import DEFAULT_SHIP_DESIGNS
 from aurora.models.research import TechTree
 from aurora.state import GameState
 
@@ -157,10 +158,8 @@ def _find_home_planet(system: StarSystem) -> SystemBody:
         if b.body_type == BodyType.ROCKY_PLANET and b.base_habitability > 0.2
     ]
     if not candidates:
-        # Fallback: pick the first rocky planet
         candidates = [b for b in system.bodies if b.body_type == BodyType.ROCKY_PLANET]
     if not candidates:
-        # Last resort: first non-star body
         candidates = [b for b in system.bodies if b.body_type != BodyType.STAR]
     candidates.sort(key=lambda b: b.base_habitability, reverse=True)
     return candidates[0]
@@ -195,6 +194,13 @@ def create_new_game(seed: int | None = None) -> GameState:
         stockpile.refined[rt] = 100.0
     stockpile.refined[ResourceType.STELLARIUM] = 150.0
 
+    # Starting private sector
+    private_sector = PrivateSector(installations={
+        InstallationType.FARM: PrivateInstallations(count=5, employed=2.5, profitability=0.0),
+        InstallationType.CONSUMER_FACTORY: PrivateInstallations(count=3, employed=1.5, profitability=0.0),
+        InstallationType.REFINERY: PrivateInstallations(count=2, employed=1.0, profitability=0.0),
+    })
+
     colony = Colony(
         id=str(uuid.uuid4())[:8],
         name=f"{home.name} Colony",
@@ -210,18 +216,15 @@ def create_new_game(seed: int | None = None) -> GameState:
         workforce=Workforce(unskilled=250.0, skilled=100.0, specialist=25.0),
         morale=Morale(value=0.70),
         needs=ColonyNeeds(),
-        installations={
+        state_installations={
             InstallationType.EXTRACTOR: 20,
             InstallationType.REFINERY: 10,
             InstallationType.FACTORY: 10,
             InstallationType.RESEARCH_LAB: 5,
             InstallationType.TRAINING_CENTER: 3,
         },
-        civilian_sectors=[
-            CivilianSector(sector_type=CivilianSectorType.AGRICULTURE, installations=5, employed=2.5, accumulated_capital=5.0),
-            CivilianSector(sector_type=CivilianSectorType.CONSUMER_GOODS, installations=3, employed=1.5, accumulated_capital=3.0),
-            CivilianSector(sector_type=CivilianSectorType.PROCESSING, installations=2, employed=1.0, accumulated_capital=2.0),
-        ],
+        private_sector=private_sector,
+        treasury=Treasury(),
         market=Market(),
         stockpile=stockpile,
         build_queue=[],
@@ -232,4 +235,5 @@ def create_new_game(seed: int | None = None) -> GameState:
         system=system,
         colonies=[colony],
         tech_tree=TechTree(),
+        ship_designs=[d for d in DEFAULT_SHIP_DESIGNS],
     )

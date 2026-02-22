@@ -9,7 +9,7 @@ from aurora.cli import commands
 
 
 def run():
-    print("=== Stellar Echoes v0.1 ===")
+    print("=== Stellar Echoes v0.2 ===")
     print("Type 'help' for commands.\n")
 
     state = create_new_game()
@@ -47,12 +47,20 @@ def run():
                 else:
                     name = " ".join(parts[1:])
                     print(commands.cmd_body(state, name))
+            elif cmd == "select":
+                if len(parts) < 2:
+                    print("Usage: select <colony name>")
+                else:
+                    name = " ".join(parts[1:])
+                    print(commands.cmd_select(state, name))
             elif cmd == "colony":
                 print(commands.cmd_colony(state))
             elif cmd == "population":
                 print(commands.cmd_population(state))
             elif cmd == "economy":
                 print(commands.cmd_economy(state))
+            elif cmd == "finance":
+                print(commands.cmd_finance(state))
             elif cmd == "market":
                 print(commands.cmd_market(state))
             elif cmd == "stockpile":
@@ -69,6 +77,28 @@ def run():
                         print("Count must be a number.")
                         continue
                     print(commands.cmd_build(state, parts[1], count))
+            elif cmd == "tax":
+                if len(parts) < 3:
+                    print("Usage: tax income <rate> or tax corporate <rate>")
+                else:
+                    print(commands.cmd_tax(state, parts[1].lower(), parts[2]))
+            elif cmd == "ships":
+                print(commands.cmd_ships(state))
+            elif cmd == "trade":
+                if len(parts) == 1:
+                    print(commands.cmd_trade(state))
+                elif parts[1].lower() == "add" and len(parts) >= 5:
+                    print(commands.cmd_trade_add(state, parts[2], parts[3], parts[4]))
+                elif parts[1].lower() == "assign" and len(parts) >= 4:
+                    print(commands.cmd_trade_assign(state, parts[2], parts[3]))
+                else:
+                    print("Usage: trade | trade add <origin> <dest> <resource> | trade assign <route_id> <ship_id>")
+            elif cmd == "shipbuild":
+                if len(parts) < 2:
+                    print("Usage: shipbuild <design name>")
+                else:
+                    design_name = " ".join(parts[1:])
+                    print(commands.cmd_shipbuild(state, design_name))
             elif cmd == "research":
                 tech_id = parts[1] if len(parts) > 1 else None
                 print(commands.cmd_research(state, tech_id))

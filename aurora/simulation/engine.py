@@ -17,7 +17,9 @@ class GameEngine:
         from aurora.simulation.refinement import RefinementProcessor
         from aurora.simulation.decay import DecayProcessor
         from aurora.simulation.economy import EconomyProcessor
+        from aurora.simulation.shipyard import ShipyardProcessor
         from aurora.simulation.production import ProductionProcessor
+        from aurora.simulation.trade import TradeProcessor
         from aurora.simulation.research import ResearchProcessor
         from aurora.simulation.population import PopulationProcessor
 
@@ -26,7 +28,9 @@ class GameEngine:
             RefinementProcessor(),
             DecayProcessor(),
             EconomyProcessor(),
+            ShipyardProcessor(),
             ProductionProcessor(),
+            TradeProcessor(),
             ResearchProcessor(),
             PopulationProcessor(),
         ]

@@ -1,23 +1,23 @@
-"""Economy processor — civilian sectors, consumption, morale, market prices."""
+"""Economy processor — private sectors, consumption, morale, treasury, capital flow."""
 
 from __future__ import annotations
 
 import random
 
 from aurora.state import GameState
-from aurora.models.resources import ResourceType
-from aurora.models.colony import Colony, InstallationType
-from aurora.models.economy import CivilianSectorType
+from aurora.models.resources import ResourceType, RESOURCE_PROPERTIES
+from aurora.models.colony import Colony, InstallationType, INSTALLATION_BUILD_COSTS
+from aurora.models.economy import PrivateInstallations
 
 # Constants
 FOOD_PER_CAPITA = 0.012
 LS_PER_CAPITA = 0.01
 CG_PER_CAPITA = 0.008
 WORKERS_PER_INSTALLATION = 0.5
-INSTALLATION_COST = 20.0
 BASE_WAGE = 1.0
 BASE_PRICE = 1.0
 BASE_CIVILIAN_RATE = 8.0  # tons output per installation per year
+MAINTENANCE_PER_INSTALLATION = 0.5  # $ per state installation per tick-year-fraction
 
 
 class EconomyProcessor:
@@ -27,6 +27,11 @@ class EconomyProcessor:
             tick_fraction = state.tick_days / 365.0
             ev = self._process_colony(colony, tick_fraction, state)
             events.extend(ev)
+
+        # System-level capital allocation and risk premium
+        self._update_risk_premium(state)
+        self._allocate_system_capital(state)
+
         return events
 
     def _process_colony(self, colony: Colony, tick_fraction: float, state: GameState) -> list[str]:
@@ -36,14 +41,14 @@ class EconomyProcessor:
         # 1. Update market prices
         self._update_prices(colony, tick_fraction)
 
-        # 2. Civilian processing
-        self._civilian_processing(colony, tick_fraction, state)
+        # 2. Private refinery processing
+        self._private_processing(colony, tick_fraction, state)
 
-        # 3. Civilian agriculture — produces food
-        food_produced = self._civilian_agriculture(colony, tick_fraction)
+        # 3. Agriculture — produces food (private FARM installations)
+        food_produced = self._agriculture(colony, tick_fraction)
 
-        # 4. Civilian consumer goods
-        cg_produced = self._civilian_consumer_goods(colony, tick_fraction)
+        # 4. Consumer goods (private CONSUMER_FACTORY installations)
+        cg_produced = self._consumer_goods(colony, tick_fraction)
 
         # 5. Population consumption
         total = pop.total()
@@ -72,6 +77,11 @@ class EconomyProcessor:
         ls_sat = colony.needs.life_support_satisfaction()
         cg_sat = colony.needs.consumer_goods_satisfaction()
         target = food_sat * 0.4 + ls_sat * 0.35 + cg_sat * 0.25
+
+        # Negative treasury morale penalty
+        if colony.treasury.balance < 0:
+            target -= 0.1
+
         colony.morale.value += (target - colony.morale.value) * 0.1
         colony.morale.value = max(0.0, min(1.0, colony.morale.value))
 
@@ -81,21 +91,31 @@ class EconomyProcessor:
             self._apply_starvation(colony, starvation)
             events.append(f"Starvation at {colony.name}: {starvation:.2f}M deaths.")
 
-        # 8. Compute profitability
+        # 8. Treasury: revenue and expenses
+        self._process_treasury(colony, tick_fraction)
+
+        # 9. Negative treasury consequences
+        if colony.treasury.balance < 0:
+            events.extend(self._treasury_penalties(colony, tick_fraction))
+
+        # 10. Compute profitability
         self._compute_profitability(colony, tick_fraction)
 
-        # 9. Labor reallocation
+        # 11. Capital flow: profits → local + system
+        self._capital_flow(colony, tick_fraction, state)
+
+        # 12. Labor reallocation
         self._reallocate_labor(colony)
 
-        # 10. Investment
-        inv_events = self._civilian_investment(colony)
+        # 13. Private investment
+        inv_events = self._private_investment(colony, state)
         events.extend(inv_events)
 
-        # 11. Capital decay
-        decay_events = self._capital_decay(colony)
-        events.extend(decay_events)
+        # 14. Divestment (grace period + percentage decay)
+        div_events = self._divestment(colony, state)
+        events.extend(div_events)
 
-        # 12. Unrest
+        # 15. Unrest
         if colony.morale.value < 0.3:
             if random.random() < 0.2:
                 dmg = self._unrest_damage(colony)
@@ -113,31 +133,29 @@ class EconomyProcessor:
             colony.market.resource_prices[rt] = BASE_PRICE * (demand / supply) ** 0.5
 
         food_demand = total * FOOD_PER_CAPITA * tick_fraction
-        agri = colony.get_sector(CivilianSectorType.AGRICULTURE)
-        food_supply = (agri.installations if agri else 0) * BASE_CIVILIAN_RATE * tick_fraction + 0.1
+        farm_pi = colony.private_sector.get(InstallationType.FARM)
+        food_supply = farm_pi.count * BASE_CIVILIAN_RATE * tick_fraction + 0.1
         colony.market.food_price = BASE_PRICE * (food_demand / food_supply) ** 0.5
 
         cg_demand = (pop.working_age + pop.elderly) * CG_PER_CAPITA * tick_fraction
-        cg_sector = colony.get_sector(CivilianSectorType.CONSUMER_GOODS)
-        cg_supply = (cg_sector.installations if cg_sector else 0) * BASE_CIVILIAN_RATE * tick_fraction + 0.1
+        cf_pi = colony.private_sector.get(InstallationType.CONSUMER_FACTORY)
+        cg_supply = cf_pi.count * BASE_CIVILIAN_RATE * tick_fraction + 0.1
         colony.market.consumer_goods_price = BASE_PRICE * (cg_demand / cg_supply) ** 0.5
 
-        total_labor_demand = colony.state_labor_demand() + sum(
-            s.employed for s in colony.civilian_sectors
-        )
+        total_labor_demand = colony.state_labor_demand() + colony.private_sector.total_employed()
         colony.market.wage_level = BASE_WAGE * (
             total_labor_demand / (colony.workforce.total() + 1.0)
         ) ** 0.3
 
-    def _civilian_processing(self, colony: Colony, tick_fraction: float, state: GameState):
-        sector = colony.get_sector(CivilianSectorType.PROCESSING)
-        if not sector or sector.installations <= 0:
+    def _private_processing(self, colony: Colony, tick_fraction: float, state: GameState):
+        """Private refineries process raw → refined."""
+        pi = colony.private_sector.get(InstallationType.REFINERY)
+        if pi.count <= 0:
             return
 
-        from aurora.models.resources import RESOURCE_PROPERTIES
         tech_bonus = 1.0 + state.tech_tree.get_effective_bonus("advanced_metallurgy", "refine_bonus")
-        labor_factor = min(sector.employed / max(sector.installations * WORKERS_PER_INSTALLATION, 0.01), 1.0)
-        throughput = sector.installations * BASE_CIVILIAN_RATE * tick_fraction * tech_bonus * labor_factor
+        labor_factor = min(pi.employed / max(pi.count * WORKERS_PER_INSTALLATION, 0.01), 1.0)
+        throughput = pi.count * BASE_CIVILIAN_RATE * tick_fraction * tech_bonus * labor_factor
 
         raw_sorted = sorted(colony.stockpile.raw.items(), key=lambda kv: kv[1], reverse=True)
         remaining = throughput
@@ -152,37 +170,35 @@ class EconomyProcessor:
             colony.stockpile.refined[rt] += to_refine * eff
             remaining -= to_refine
 
-    def _civilian_agriculture(self, colony: Colony, tick_fraction: float) -> float:
-        sector = colony.get_sector(CivilianSectorType.AGRICULTURE)
-        if not sector or sector.installations <= 0:
+    def _agriculture(self, colony: Colony, tick_fraction: float) -> float:
+        pi = colony.private_sector.get(InstallationType.FARM)
+        if pi.count <= 0:
             return 0.0
 
-        labor_factor = min(sector.employed / max(sector.installations * WORKERS_PER_INSTALLATION, 0.01), 1.0)
+        labor_factor = min(pi.employed / max(pi.count * WORKERS_PER_INSTALLATION, 0.01), 1.0)
 
-        # Consume polymers as input
-        polymer_input = sector.installations * 0.5 * tick_fraction
+        polymer_input = pi.count * 0.5 * tick_fraction
         available_polymers = colony.stockpile.refined[ResourceType.POLYMERS]
         actual_polymer = min(polymer_input, available_polymers)
         input_factor = actual_polymer / max(polymer_input, 0.001)
         colony.stockpile.refined[ResourceType.POLYMERS] -= actual_polymer
 
         food_output = (
-            sector.installations * BASE_CIVILIAN_RATE
+            pi.count * BASE_CIVILIAN_RATE
             * colony.habitability * labor_factor * input_factor
             * tick_fraction
         )
         return food_output
 
-    def _civilian_consumer_goods(self, colony: Colony, tick_fraction: float) -> float:
-        sector = colony.get_sector(CivilianSectorType.CONSUMER_GOODS)
-        if not sector or sector.installations <= 0:
+    def _consumer_goods(self, colony: Colony, tick_fraction: float) -> float:
+        pi = colony.private_sector.get(InstallationType.CONSUMER_FACTORY)
+        if pi.count <= 0:
             return 0.0
 
-        labor_factor = min(sector.employed / max(sector.installations * WORKERS_PER_INSTALLATION, 0.01), 1.0)
+        labor_factor = min(pi.employed / max(pi.count * WORKERS_PER_INSTALLATION, 0.01), 1.0)
 
-        # Consume ferrite + polymers
-        ferrite_input = sector.installations * 0.5 * tick_fraction
-        polymer_input = sector.installations * 0.3 * tick_fraction
+        ferrite_input = pi.count * 0.5 * tick_fraction
+        polymer_input = pi.count * 0.3 * tick_fraction
 
         actual_ferrite = min(ferrite_input, colony.stockpile.refined[ResourceType.FERRITE])
         actual_polymer = min(polymer_input, colony.stockpile.refined[ResourceType.POLYMERS])
@@ -194,100 +210,293 @@ class EconomyProcessor:
         colony.stockpile.refined[ResourceType.POLYMERS] -= actual_polymer
 
         cg_output = (
-            sector.installations * BASE_CIVILIAN_RATE
+            pi.count * BASE_CIVILIAN_RATE
             * labor_factor * input_factor * tick_fraction
         )
         return cg_output
 
+    def _process_treasury(self, colony: Colony, tick_fraction: float):
+        """Collect taxes and pay state expenses."""
+        t = colony.treasury
+
+        # Revenue: income tax on all wages + corporate tax on private profits
+        total_employed = colony.state_labor_demand() + colony.private_sector.total_employed()
+        total_wages = total_employed * colony.market.wage_level * tick_fraction
+        income_tax = total_wages * t.income_tax_rate
+
+        corporate_profit = sum(
+            max(pi.profitability, 0) * pi.count
+            for pi in colony.private_sector.installations.values()
+        )
+        corporate_tax = corporate_profit * t.corporate_tax_rate
+
+        t.last_revenue = income_tax + corporate_tax
+        t.balance += t.last_revenue
+
+        # Expenses: state wages + maintenance
+        state_wages = colony.state_labor_demand() * colony.market.wage_level * tick_fraction
+        total_state_inst = sum(colony.state_installations.values())
+        maintenance = total_state_inst * MAINTENANCE_PER_INSTALLATION * tick_fraction
+        t.last_expenses = state_wages + maintenance
+        t.balance -= t.last_expenses
+
+    def _treasury_penalties(self, colony: Colony, tick_fraction: float) -> list[str]:
+        """Apply penalties for negative treasury balance."""
+        events = []
+        if colony.treasury.balance < -50:
+            # State installations degrade 1%/tick
+            for it in list(colony.state_installations.keys()):
+                count = colony.state_installations[it]
+                if count > 0:
+                    lost = max(1, round(count * 0.01))
+                    colony.state_installations[it] = max(0, count - lost)
+                    if lost > 0:
+                        events.append(f"Treasury crisis at {colony.name}: {lost} {it.name} fell into disrepair.")
+        return events
+
     def _compute_profitability(self, colony: Colony, tick_fraction: float):
-        for sector in colony.civilian_sectors:
-            if sector.installations <= 0:
-                sector.profitability = 0.0
+        for it, pi in colony.private_sector.installations.items():
+            if pi.count <= 0:
+                pi.profitability = 0.0
                 continue
 
-            # Labor cost must be per-tick like revenue and input costs
-            labor_cost = sector.employed * colony.market.wage_level * tick_fraction
+            labor_cost = pi.employed * colony.market.wage_level * tick_fraction
 
-            if sector.sector_type == CivilianSectorType.AGRICULTURE:
-                output = sector.installations * BASE_CIVILIAN_RATE * colony.habitability * tick_fraction
+            if it == InstallationType.FARM:
+                output = pi.count * BASE_CIVILIAN_RATE * colony.habitability * tick_fraction
                 revenue = output * colony.market.food_price
-                input_cost = sector.installations * 0.5 * tick_fraction * colony.market.resource_prices.get(ResourceType.POLYMERS, 1.0)
-            elif sector.sector_type == CivilianSectorType.CONSUMER_GOODS:
-                output = sector.installations * BASE_CIVILIAN_RATE * tick_fraction
+                input_cost = pi.count * 0.5 * tick_fraction * colony.market.resource_prices.get(ResourceType.POLYMERS, 1.0)
+            elif it == InstallationType.CONSUMER_FACTORY:
+                output = pi.count * BASE_CIVILIAN_RATE * tick_fraction
                 revenue = output * colony.market.consumer_goods_price
                 input_cost = (
-                    sector.installations * 0.5 * tick_fraction * colony.market.resource_prices.get(ResourceType.FERRITE, 1.0)
-                    + sector.installations * 0.3 * tick_fraction * colony.market.resource_prices.get(ResourceType.POLYMERS, 1.0)
+                    pi.count * 0.5 * tick_fraction * colony.market.resource_prices.get(ResourceType.FERRITE, 1.0)
+                    + pi.count * 0.3 * tick_fraction * colony.market.resource_prices.get(ResourceType.POLYMERS, 1.0)
                 )
-            elif sector.sector_type == CivilianSectorType.PROCESSING:
-                output = sector.installations * BASE_CIVILIAN_RATE * tick_fraction
+            elif it == InstallationType.REFINERY:
+                output = pi.count * BASE_CIVILIAN_RATE * tick_fraction
                 avg_price = sum(colony.market.resource_prices.values()) / len(colony.market.resource_prices)
                 revenue = output * avg_price * 0.9
                 input_cost = output * avg_price * 0.5
+            elif it == InstallationType.EXTRACTOR:
+                revenue = pi.count * 10.0 * tick_fraction * 0.5 * sum(colony.market.resource_prices.values()) / len(colony.market.resource_prices)
+                input_cost = 0.0
+            elif it == InstallationType.FACTORY:
+                revenue = pi.count * 5.0 * tick_fraction  # contract work estimate
+                input_cost = pi.count * 2.0 * tick_fraction
+            elif it == InstallationType.SHIPYARD:
+                revenue = pi.count * 4.0 * tick_fraction  # ship construction demand
+                input_cost = pi.count * 1.5 * tick_fraction
             else:
+                # RESEARCH_LAB, TRAINING_CENTER — naturally unprofitable
                 revenue = 0.0
                 input_cost = 0.0
 
             profit = revenue - input_cost - labor_cost
-            sector.profitability = profit / max(sector.installations, 1)
+            # Diminishing returns
+            profit *= 1.0 / (1.0 + 0.03 * pi.count)
+            pi.profitability = profit / max(pi.count, 1)
 
-            if sector.profitability < 0:
-                sector.unprofitable_ticks += 1
+            if pi.profitability < 0:
+                pi.unprofitable_ticks += 1
             else:
-                sector.unprofitable_ticks = 0
+                pi.unprofitable_ticks = 0
+
+    def _capital_flow(self, colony: Colony, tick_fraction: float, state: GameState):
+        """After-tax profits flow to local capital and system pool."""
+        corporate_profit = sum(
+            max(pi.profitability, 0) * pi.count
+            for pi in colony.private_sector.installations.values()
+        )
+        after_tax = corporate_profit * (1 - colony.treasury.corporate_tax_rate)
+
+        # 70% local, 30% system
+        colony.local_capital += after_tax * 0.70
+        state.system_finance.capital_pool += after_tax * 0.30
 
     def _reallocate_labor(self, colony: Colony):
         available_civilian = max(0.0, colony.workforce.total() - colony.state_labor_demand())
-        if available_civilian <= 0:
-            for s in colony.civilian_sectors:
-                s.employed = 0.0
+        all_pi = [(it, pi) for it, pi in colony.private_sector.installations.items() if pi.count > 0]
+        if available_civilian <= 0 or not all_pi:
+            for pi in colony.private_sector.installations.values():
+                pi.employed = 0.0
             return
 
-        total_weight = sum(max(s.profitability + 1.0, 0.1) * max(s.installations, 1) for s in colony.civilian_sectors)
+        total_weight = sum(max(pi.profitability + 1.0, 0.1) * max(pi.count, 1) for _, pi in all_pi)
         if total_weight <= 0:
             return
 
-        for sector in colony.civilian_sectors:
-            weight = max(sector.profitability + 1.0, 0.1) * max(sector.installations, 1)
+        for _, pi in all_pi:
+            weight = max(pi.profitability + 1.0, 0.1) * max(pi.count, 1)
             target = available_civilian * (weight / total_weight)
-            target = min(target, sector.installations * WORKERS_PER_INSTALLATION)
-            sector.employed += (target - sector.employed) * 0.05
-            sector.employed = max(0.0, sector.employed)
+            target = min(target, pi.count * WORKERS_PER_INSTALLATION)
+            pi.employed += (target - pi.employed) * 0.05
+            pi.employed = max(0.0, pi.employed)
 
-    def _civilian_investment(self, colony: Colony) -> list[str]:
+    def _estimate_profitability(self, colony: Colony, it: InstallationType, tick_fraction: float) -> float:
+        """Estimate per-installation profitability for a given type."""
+        existing = colony.private_sector.get(it).count
+        labor_cost = WORKERS_PER_INSTALLATION * colony.market.wage_level * tick_fraction
+
+        if it == InstallationType.EXTRACTOR:
+            avg_price = sum(colony.market.resource_prices.values()) / len(colony.market.resource_prices)
+            revenue = 10.0 * tick_fraction * 0.5 * avg_price
+            input_cost = 0.0
+        elif it == InstallationType.REFINERY:
+            avg_price = sum(colony.market.resource_prices.values()) / len(colony.market.resource_prices)
+            revenue = BASE_CIVILIAN_RATE * tick_fraction * avg_price * 0.9
+            input_cost = BASE_CIVILIAN_RATE * tick_fraction * avg_price * 0.5
+        elif it == InstallationType.FACTORY:
+            revenue = 5.0 * tick_fraction
+            input_cost = 2.0 * tick_fraction
+        elif it == InstallationType.FARM:
+            revenue = BASE_CIVILIAN_RATE * colony.habitability * tick_fraction * colony.market.food_price
+            input_cost = 0.5 * tick_fraction * colony.market.resource_prices.get(ResourceType.POLYMERS, 1.0)
+        elif it == InstallationType.CONSUMER_FACTORY:
+            revenue = BASE_CIVILIAN_RATE * tick_fraction * colony.market.consumer_goods_price
+            input_cost = (
+                0.5 * tick_fraction * colony.market.resource_prices.get(ResourceType.FERRITE, 1.0)
+                + 0.3 * tick_fraction * colony.market.resource_prices.get(ResourceType.POLYMERS, 1.0)
+            )
+        elif it == InstallationType.SHIPYARD:
+            revenue = 4.0 * tick_fraction
+            input_cost = 1.5 * tick_fraction
+        else:
+            return 0.0
+
+        profit = revenue - input_cost - labor_cost
+        # Corporate tax
+        profit *= (1.0 - colony.treasury.corporate_tax_rate)
+        # Diminishing returns
+        profit *= 1.0 / (1.0 + 0.03 * existing)
+        return profit
+
+    def _private_investment(self, colony: Colony, state: GameState) -> list[str]:
+        """Private sector invests local_capital into new installations."""
         events = []
-        for sector in colony.civilian_sectors:
-            if sector.profitability > 0:
-                sector.accumulated_capital += sector.profitability * 0.5
+        tick_fraction = state.tick_days / 365.0
 
-            if sector.accumulated_capital >= INSTALLATION_COST:
-                # Check if resources available
-                ferrite_needed = 10.0
-                if colony.stockpile.refined[ResourceType.FERRITE] >= ferrite_needed:
-                    colony.stockpile.refined[ResourceType.FERRITE] -= ferrite_needed
-                    sector.installations += 1
-                    sector.accumulated_capital -= INSTALLATION_COST
-                    events.append(
-                        f"Civilian {sector.sector_type.name.lower()} sector built a new installation at {colony.name}."
-                    )
+        if colony.local_capital <= 0:
+            return events
+
+        # Find best investment
+        best_type = None
+        best_roi = 0.0
+        investable_types = [
+            InstallationType.EXTRACTOR, InstallationType.REFINERY, InstallationType.FACTORY,
+            InstallationType.FARM, InstallationType.CONSUMER_FACTORY, InstallationType.SHIPYARD,
+        ]
+
+        for it in investable_types:
+            roi = self._estimate_profitability(colony, it, tick_fraction)
+            if roi > best_roi:
+                best_roi = roi
+                best_type = it
+
+        if best_type is None or best_roi <= state.system_finance.risk_premium * tick_fraction * 0.1:
+            return events
+
+        # Check cost
+        costs = INSTALLATION_BUILD_COSTS.get(best_type, {})
+        build_cost_total = sum(costs.values())
+        if colony.local_capital < build_cost_total:
+            return events
+
+        # Check resource availability
+        can_afford = True
+        for rt, amount in costs.items():
+            if colony.stockpile.refined.get(rt, 0) < amount:
+                can_afford = False
+                break
+
+        if not can_afford:
+            return events
+
+        # Build!
+        for rt, amount in costs.items():
+            colony.stockpile.refined[rt] -= amount
+        colony.local_capital -= build_cost_total
+
+        pi = colony.private_sector.get(best_type)
+        pi.count += 1
+        events.append(f"Private sector built {best_type.name} at {colony.name}.")
         return events
 
-    def _capital_decay(self, colony: Colony) -> list[str]:
+    def _divestment(self, colony: Colony, state: GameState) -> list[str]:
+        """Divest unprofitable private installations with grace period + percentage decay."""
         events = []
-        for sector in colony.civilian_sectors:
-            if sector.unprofitable_ticks >= 20 and sector.installations > 0:
-                sector.installations -= 1
-                sector.unprofitable_ticks = 0
-                events.append(
-                    f"Civilian {sector.sector_type.name.lower()} installation abandoned at {colony.name}."
-                )
+        for it, pi in list(colony.private_sector.installations.items()):
+            if pi.count <= 0 or pi.unprofitable_ticks < 30:
+                continue
+
+            # Base 0.3%/tick, +0.05%/tick beyond grace, cap 2%/tick
+            excess = pi.unprofitable_ticks - 30
+            decay_rate = 0.003 + 0.0005 * excess
+            decay_rate = min(decay_rate, 0.02)
+            decay_count = max(1, round(pi.count * decay_rate))
+            pi.count = max(0, pi.count - decay_count)
+
+            # Liquidation value: 50% of build cost → system capital pool
+            costs = INSTALLATION_BUILD_COSTS.get(it, {})
+            liquidation_value = sum(costs.values()) * 0.5 * decay_count
+            state.system_finance.capital_pool += liquidation_value
+
+            if decay_count > 0:
+                events.append(f"Private {it.name} divested ({decay_count}) at {colony.name}.")
+                if pi.count <= 0:
+                    pi.unprofitable_ticks = 0
+
         return events
+
+    def _update_risk_premium(self, state: GameState):
+        """Adjust risk premium based on system-wide stability."""
+        if not state.colonies:
+            return
+        avg_morale = sum(c.morale.value for c in state.colonies) / len(state.colonies)
+        state.system_finance.risk_premium = 2.0 + (1.0 - avg_morale) * 3.0
+
+    def _allocate_system_capital(self, state: GameState):
+        """Distribute system capital pool to colonies based on risk-adjusted ROI."""
+        pool = state.system_finance.capital_pool
+        if pool <= 0:
+            return
+
+        tick_fraction = state.tick_days / 365.0
+        allocations = {}
+
+        for colony in state.colonies:
+            best_roi = 0.0
+            investable_types = [
+                InstallationType.EXTRACTOR, InstallationType.REFINERY, InstallationType.FACTORY,
+                InstallationType.FARM, InstallationType.CONSUMER_FACTORY, InstallationType.SHIPYARD,
+            ]
+            for it in investable_types:
+                roi = self._estimate_profitability(colony, it, tick_fraction)
+                best_roi = max(best_roi, roi)
+
+            colony_risk = (1.0 - colony.morale.value) * 2.0
+            adjusted_roi = best_roi - state.system_finance.risk_premium * tick_fraction * 0.1 - colony_risk * tick_fraction * 0.1
+
+            if adjusted_roi > 0:
+                allocations[colony.id] = adjusted_roi
+
+        if not allocations:
+            return
+
+        total_weight = sum(allocations.values())
+        for colony_id, roi in allocations.items():
+            share = roi / total_weight
+            max_flow = pool * 0.10
+            amount = min(pool * share, max_flow)
+            colony = state.get_colony(colony_id)
+            if colony:
+                colony.local_capital += amount
+                state.system_finance.capital_pool -= amount
 
     def _apply_starvation(self, colony: Colony, deaths: float):
         total = colony.demographics.total()
         if total <= 0:
             return
-        # Distribute deaths proportionally across cohorts
         child_share = colony.demographics.children / total
         working_share = colony.demographics.working_age / total
         elderly_share = colony.demographics.elderly / total
@@ -296,7 +505,6 @@ class EconomyProcessor:
         colony.demographics.working_age = max(0, colony.demographics.working_age - deaths * working_share)
         colony.demographics.elderly = max(0, colony.demographics.elderly - deaths * elderly_share)
 
-        # Also reduce workforce proportionally
         wf_total = colony.workforce.total()
         if wf_total > 0 and deaths * working_share > 0:
             wf_deaths = deaths * working_share
@@ -310,12 +518,12 @@ class EconomyProcessor:
         damaged = 0
         all_targets = []
 
-        for it, count in colony.installations.items():
+        for it, count in colony.state_installations.items():
             for _ in range(count):
                 all_targets.append(("state", it))
-        for sector in colony.civilian_sectors:
-            for _ in range(sector.installations):
-                all_targets.append(("civilian", sector))
+        for it, pi in colony.private_sector.installations.items():
+            for _ in range(pi.count):
+                all_targets.append(("private", it))
 
         if not all_targets:
             return 0
@@ -324,13 +532,14 @@ class EconomyProcessor:
         for target in all_targets[:damage_count]:
             if target[0] == "state":
                 it = target[1]
-                if colony.installations[it] > 0:
-                    colony.installations[it] -= 1
+                if colony.state_installations[it] > 0:
+                    colony.state_installations[it] -= 1
                     damaged += 1
             else:
-                sector = target[1]
-                if sector.installations > 0:
-                    sector.installations -= 1
+                it = target[1]
+                pi = colony.private_sector.get(it)
+                if pi.count > 0:
+                    pi.count -= 1
                     damaged += 1
 
         return damaged

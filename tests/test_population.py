@@ -108,7 +108,7 @@ class TestPopulationProcessor(unittest.TestCase):
 
     def test_training_upgrades(self):
         colony = self._colony()
-        colony.installations[InstallationType.TRAINING_CENTER] = 10
+        colony.state_installations[InstallationType.TRAINING_CENTER] = 10
         colony.morale.value = 0.8
         colony.workforce.unskilled = 300.0
         colony.workforce.skilled = 50.0
@@ -126,7 +126,7 @@ class TestPopulationProcessor(unittest.TestCase):
 
     def test_training_halved_low_morale(self):
         colony = self._colony()
-        colony.installations[InstallationType.TRAINING_CENTER] = 10
+        colony.state_installations[InstallationType.TRAINING_CENTER] = 10
         colony.demographics.working_age = 375.0
 
         # High morale training
@@ -151,7 +151,7 @@ class TestPopulationProcessor(unittest.TestCase):
 
     def test_no_training_very_low_morale(self):
         colony = self._colony()
-        colony.installations[InstallationType.TRAINING_CENTER] = 10
+        colony.state_installations[InstallationType.TRAINING_CENTER] = 10
         colony.morale.value = 0.2  # below 0.3 threshold
 
         colony.workforce.unskilled = 300.0
@@ -166,7 +166,7 @@ class TestPopulationProcessor(unittest.TestCase):
 
     def test_skill_decay(self):
         colony = self._colony()
-        colony.installations[InstallationType.TRAINING_CENTER] = 0  # no training
+        colony.state_installations[InstallationType.TRAINING_CENTER] = 0  # no training
         colony.morale.value = 0.1  # below 0.3, no training
         colony.workforce.specialist = 50.0
         colony.workforce.skilled = 50.0

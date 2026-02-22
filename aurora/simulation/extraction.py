@@ -23,7 +23,7 @@ class ExtractionProcessor:
             if not body:
                 continue
 
-            extractor_count = colony.installations.get(InstallationType.EXTRACTOR, 0)
+            extractor_count = colony.state_installations.get(InstallationType.EXTRACTOR, 0)
             if extractor_count <= 0:
                 continue
 
@@ -68,8 +68,8 @@ class ExtractionProcessor:
 
                 # Instability check
                 if random.random() < deposit.instability * 0.1:
-                    damage = min(INSTABILITY_DAMAGE_EXTRACTORS, colony.installations.get(InstallationType.EXTRACTOR, 0))
-                    colony.installations[InstallationType.EXTRACTOR] -= damage
+                    damage = min(INSTABILITY_DAMAGE_EXTRACTORS, colony.state_installations.get(InstallationType.EXTRACTOR, 0))
+                    colony.state_installations[InstallationType.EXTRACTOR] -= damage
                     deposit.accessibility = max(0.01, deposit.accessibility - INSTABILITY_ACCESS_PENALTY)
                     deposit.instability *= 0.5  # reset partially
                     events.append(

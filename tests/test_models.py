@@ -6,10 +6,11 @@ from aurora.models.body import BodyType, OrbitalParameters, SystemBody
 from aurora.models.system import StarSystem
 from aurora.models.colony import (
     Demographics, Workforce, Morale, ColonyNeeds, BuildOrder,
-    InstallationType, Colony,
+    InstallationType, Colony, ShipBuildOrder,
 )
-from aurora.models.economy import CivilianSector, CivilianSectorType, Market
+from aurora.models.economy import PrivateSector, PrivateInstallations, Treasury, SystemFinance, Market
 from aurora.models.research import Technology, ResearchProject, TechTree
+from aurora.models.ships import Ship, TradeRoute, ShipDesign, ShipClass
 
 
 class TestResourceDeposit(unittest.TestCase):
@@ -91,21 +92,67 @@ class TestColonyNeeds(unittest.TestCase):
         self.assertAlmostEqual(n.food_satisfaction(), n2.food_satisfaction())
 
 
-class TestCivilianSector(unittest.TestCase):
+class TestPrivateInstallations(unittest.TestCase):
     def test_defaults(self):
-        s = CivilianSector(sector_type=CivilianSectorType.AGRICULTURE)
-        self.assertEqual(s.installations, 0)
-        self.assertEqual(s.employed, 0.0)
+        pi = PrivateInstallations()
+        self.assertEqual(pi.count, 0)
+        self.assertEqual(pi.employed, 0.0)
 
     def test_roundtrip(self):
-        s = CivilianSector(
-            sector_type=CivilianSectorType.AGRICULTURE,
-            installations=5, employed=2.0, profitability=0.5,
-        )
-        s2 = CivilianSector.from_dict(s.to_dict())
-        self.assertEqual(s2.sector_type, CivilianSectorType.AGRICULTURE)
-        self.assertEqual(s2.installations, 5)
-        self.assertAlmostEqual(s2.profitability, 0.5)
+        pi = PrivateInstallations(count=5, employed=2.0, profitability=0.5, unprofitable_ticks=3)
+        pi2 = PrivateInstallations.from_dict(pi.to_dict())
+        self.assertEqual(pi2.count, 5)
+        self.assertAlmostEqual(pi2.profitability, 0.5)
+        self.assertEqual(pi2.unprofitable_ticks, 3)
+
+
+class TestPrivateSector(unittest.TestCase):
+    def test_total_installations(self):
+        ps = PrivateSector(installations={
+            InstallationType.FARM: PrivateInstallations(count=5),
+            InstallationType.CONSUMER_FACTORY: PrivateInstallations(count=3),
+        })
+        self.assertEqual(ps.total_installations(), 8)
+
+    def test_get_creates_default(self):
+        ps = PrivateSector(installations={})
+        pi = ps.get(InstallationType.EXTRACTOR)
+        self.assertEqual(pi.count, 0)
+        self.assertIn(InstallationType.EXTRACTOR, ps.installations)
+
+    def test_roundtrip(self):
+        ps = PrivateSector(installations={
+            InstallationType.FARM: PrivateInstallations(count=5, employed=2.0),
+        })
+        ps2 = PrivateSector.from_dict(ps.to_dict())
+        self.assertEqual(ps2.get(InstallationType.FARM).count, 5)
+
+
+class TestTreasury(unittest.TestCase):
+    def test_defaults(self):
+        t = Treasury()
+        self.assertEqual(t.balance, 100.0)
+        self.assertEqual(t.income_tax_rate, 0.10)
+        self.assertEqual(t.corporate_tax_rate, 0.15)
+
+    def test_roundtrip(self):
+        t = Treasury(balance=50.0, income_tax_rate=0.20, corporate_tax_rate=0.25)
+        t2 = Treasury.from_dict(t.to_dict())
+        self.assertAlmostEqual(t2.balance, 50.0)
+        self.assertAlmostEqual(t2.income_tax_rate, 0.20)
+
+
+class TestSystemFinance(unittest.TestCase):
+    def test_defaults(self):
+        sf = SystemFinance()
+        self.assertEqual(sf.capital_pool, 0.0)
+        self.assertEqual(sf.risk_premium, 2.0)
+
+    def test_roundtrip(self):
+        sf = SystemFinance(capital_pool=500.0, freight_rate=1.5)
+        sf2 = SystemFinance.from_dict(sf.to_dict())
+        self.assertAlmostEqual(sf2.capital_pool, 500.0)
+        self.assertAlmostEqual(sf2.freight_rate, 1.5)
 
 
 class TestMarket(unittest.TestCase):
@@ -123,6 +170,37 @@ class TestMarket(unittest.TestCase):
         m2 = Market.from_dict(m.to_dict())
         self.assertAlmostEqual(m2.resource_prices[ResourceType.FERRITE], 2.5)
         self.assertAlmostEqual(m2.food_price, 1.5)
+
+
+class TestShipModels(unittest.TestCase):
+    def test_ship_roundtrip(self):
+        s = Ship(id="s1", design_name="Basic Freighter", owner="state", home_colony_id="c1")
+        s2 = Ship.from_dict(s.to_dict())
+        self.assertEqual(s2.id, "s1")
+        self.assertEqual(s2.owner, "state")
+
+    def test_trade_route_roundtrip(self):
+        tr = TradeRoute(id="r1", origin_colony_id="c1", dest_colony_id="c2",
+                       resource=ResourceType.FERRITE, ship_ids=["s1"])
+        tr2 = TradeRoute.from_dict(tr.to_dict())
+        self.assertEqual(tr2.resource, ResourceType.FERRITE)
+        self.assertEqual(tr2.ship_ids, ["s1"])
+
+    def test_trade_route_passenger(self):
+        tr = TradeRoute(id="r1", origin_colony_id="c1", dest_colony_id="c2", resource=None)
+        tr2 = TradeRoute.from_dict(tr.to_dict())
+        self.assertIsNone(tr2.resource)
+
+    def test_ship_design_roundtrip(self):
+        sd = ShipDesign(
+            ship_class=ShipClass.FREIGHTER, name="Test",
+            cargo_capacity=100, passenger_capacity=0,
+            fuel_per_au=2.0, crew=0.001, maintenance_cost=0.5,
+            build_cost={ResourceType.FERRITE: 30.0}, build_points=200,
+        )
+        sd2 = ShipDesign.from_dict(sd.to_dict())
+        self.assertEqual(sd2.name, "Test")
+        self.assertEqual(sd2.ship_class, ShipClass.FREIGHTER)
 
 
 class TestTechnology(unittest.TestCase):
@@ -153,7 +231,6 @@ class TestTechTree(unittest.TestCase):
 
     def test_prerequisites(self):
         tt = TechTree()
-        # cryogenic_processing requires advanced_metallurgy
         self.assertFalse(tt.prerequisites_met("cryogenic_processing"))
         tt.projects["advanced_metallurgy"] = ResearchProject(
             tech_id="advanced_metallurgy", is_discovered=True,
@@ -170,7 +247,7 @@ class TestTechTree(unittest.TestCase):
             tech_id="efficient_extraction", is_discovered=True, refinement_level=100,
         )
         bonus = tt.get_effective_bonus("efficient_extraction", "extractor_bonus")
-        self.assertAlmostEqual(bonus, 0.5)  # 0.5 effect * 1.0 strength
+        self.assertAlmostEqual(bonus, 0.5)
 
 
 class TestSystemBody(unittest.TestCase):
@@ -207,19 +284,19 @@ class TestColony(unittest.TestCase):
             workforce=Workforce(250, 100, 25),
             morale=Morale(0.7),
             needs=ColonyNeeds(),
-            installations={InstallationType.EXTRACTOR: 10, InstallationType.REFINERY: 5,
+            state_installations={InstallationType.EXTRACTOR: 10, InstallationType.REFINERY: 5,
                           InstallationType.FACTORY: 5, InstallationType.RESEARCH_LAB: 2,
                           InstallationType.TRAINING_CENTER: 1},
-            civilian_sectors=[
-                CivilianSector(CivilianSectorType.AGRICULTURE, installations=3),
-            ],
+            private_sector=PrivateSector(installations={
+                InstallationType.FARM: PrivateInstallations(count=3),
+            }),
             habitability=0.6,
         )
         c2 = Colony.from_dict(c.to_dict())
         self.assertEqual(c2.name, "Test Colony")
-        self.assertEqual(c2.installations[InstallationType.EXTRACTOR], 10)
+        self.assertEqual(c2.state_installations[InstallationType.EXTRACTOR], 10)
         self.assertAlmostEqual(c2.demographics.total(), 500.0)
-        self.assertEqual(len(c2.civilian_sectors), 1)
+        self.assertEqual(c2.private_sector.get(InstallationType.FARM).count, 3)
 
     def test_state_labor_demand(self):
         c = Colony(
@@ -228,7 +305,7 @@ class TestColony(unittest.TestCase):
             workforce=Workforce(100, 0, 0),
             morale=Morale(),
             needs=ColonyNeeds(),
-            installations={InstallationType.EXTRACTOR: 10, InstallationType.REFINERY: 5,
+            state_installations={InstallationType.EXTRACTOR: 10, InstallationType.REFINERY: 5,
                           InstallationType.FACTORY: 0, InstallationType.RESEARCH_LAB: 0,
                           InstallationType.TRAINING_CENTER: 0},
         )

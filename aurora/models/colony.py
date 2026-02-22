@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 
 from aurora.models.resources import ResourceStockpile, ResourceType
-from aurora.models.economy import CivilianSector, CivilianSectorType, Market
+from aurora.models.economy import PrivateSector, PrivateInstallations, Treasury, Market
 
 
 class InstallationType(Enum):
@@ -15,6 +15,9 @@ class InstallationType(Enum):
     FACTORY = auto()
     RESEARCH_LAB = auto()
     TRAINING_CENTER = auto()
+    FARM = auto()
+    CONSUMER_FACTORY = auto()
+    SHIPYARD = auto()
 
 
 INSTALLATION_BUILD_COSTS: dict[InstallationType, dict[ResourceType, float]] = {
@@ -23,6 +26,9 @@ INSTALLATION_BUILD_COSTS: dict[InstallationType, dict[ResourceType, float]] = {
     InstallationType.FACTORY: {ResourceType.FERRITE: 25.0, ResourceType.GRAVITITE: 15.0},
     InstallationType.RESEARCH_LAB: {ResourceType.FERRITE: 10.0, ResourceType.GRAVITITE: 5.0, ResourceType.EXOTICS: 2.0},
     InstallationType.TRAINING_CENTER: {ResourceType.FERRITE: 10.0, ResourceType.POLYMERS: 5.0},
+    InstallationType.FARM: {ResourceType.FERRITE: 8.0, ResourceType.POLYMERS: 5.0},
+    InstallationType.CONSUMER_FACTORY: {ResourceType.FERRITE: 12.0, ResourceType.POLYMERS: 8.0},
+    InstallationType.SHIPYARD: {ResourceType.FERRITE: 30.0, ResourceType.GRAVITITE: 20.0, ResourceType.EXOTICS: 5.0},
 }
 
 
@@ -153,6 +159,32 @@ def _default_installations() -> dict[InstallationType, int]:
     return {it: 0 for it in InstallationType}
 
 
+def _default_private_sector() -> PrivateSector:
+    return PrivateSector(installations={})
+
+
+@dataclass
+class ShipBuildOrder:
+    design_name: str
+    owner: str  # "state" or "private"
+    progress: float = 0.0
+
+    def to_dict(self) -> dict:
+        return {
+            "design_name": self.design_name,
+            "owner": self.owner,
+            "progress": self.progress,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> ShipBuildOrder:
+        return cls(
+            design_name=d["design_name"],
+            owner=d.get("owner", "state"),
+            progress=d.get("progress", 0.0),
+        )
+
+
 @dataclass
 class Colony:
     id: str
@@ -162,23 +194,20 @@ class Colony:
     workforce: Workforce
     morale: Morale
     needs: ColonyNeeds
-    installations: dict[InstallationType, int] = field(default_factory=_default_installations)
-    civilian_sectors: list[CivilianSector] = field(default_factory=list)
+    state_installations: dict[InstallationType, int] = field(default_factory=_default_installations)
+    private_sector: PrivateSector = field(default_factory=_default_private_sector)
+    treasury: Treasury = field(default_factory=Treasury)
     market: Market = field(default_factory=Market)
     stockpile: ResourceStockpile = field(default_factory=ResourceStockpile)
     build_queue: list[BuildOrder] = field(default_factory=list)
+    ship_build_queue: list[ShipBuildOrder] = field(default_factory=list)
+    local_capital: float = 0.0  # capital available for private investment this colony
     habitability: float = 0.5
     active_research: str | None = None
 
     def state_labor_demand(self) -> float:
         workers_per = 0.5
-        return sum(self.installations.values()) * workers_per
-
-    def get_sector(self, sector_type: CivilianSectorType) -> CivilianSector | None:
-        for s in self.civilian_sectors:
-            if s.sector_type == sector_type:
-                return s
-        return None
+        return sum(self.state_installations.values()) * workers_per
 
     def to_dict(self) -> dict:
         return {
@@ -189,18 +218,22 @@ class Colony:
             "workforce": self.workforce.to_dict(),
             "morale": self.morale.to_dict(),
             "needs": self.needs.to_dict(),
-            "installations": {it.name: v for it, v in self.installations.items()},
-            "civilian_sectors": [s.to_dict() for s in self.civilian_sectors],
+            "state_installations": {it.name: v for it, v in self.state_installations.items()},
+            "private_sector": self.private_sector.to_dict(),
+            "treasury": self.treasury.to_dict(),
             "market": self.market.to_dict(),
             "stockpile": self.stockpile.to_dict(),
             "build_queue": [b.to_dict() for b in self.build_queue],
+            "ship_build_queue": [b.to_dict() for b in self.ship_build_queue],
+            "local_capital": self.local_capital,
             "habitability": self.habitability,
             "active_research": self.active_research,
         }
 
     @classmethod
     def from_dict(cls, d: dict) -> Colony:
-        inst = {InstallationType[k]: v for k, v in d["installations"].items()}
+        from aurora.models.economy import Treasury
+        inst = {InstallationType[k]: v for k, v in d.get("state_installations", d.get("installations", {})).items()}
         for it in InstallationType:
             inst.setdefault(it, 0)
         return cls(
@@ -211,11 +244,14 @@ class Colony:
             workforce=Workforce.from_dict(d["workforce"]),
             morale=Morale.from_dict(d["morale"]),
             needs=ColonyNeeds.from_dict(d["needs"]),
-            installations=inst,
-            civilian_sectors=[CivilianSector.from_dict(s) for s in d["civilian_sectors"]],
+            state_installations=inst,
+            private_sector=PrivateSector.from_dict(d.get("private_sector", {"installations": {}})),
+            treasury=Treasury.from_dict(d["treasury"]) if "treasury" in d else Treasury(),
             market=Market.from_dict(d["market"]),
             stockpile=ResourceStockpile.from_dict(d["stockpile"]),
             build_queue=[BuildOrder.from_dict(b) for b in d["build_queue"]],
+            ship_build_queue=[ShipBuildOrder.from_dict(b) for b in d.get("ship_build_queue", [])],
+            local_capital=d.get("local_capital", 0.0),
             habitability=d.get("habitability", 0.5),
             active_research=d.get("active_research"),
         )

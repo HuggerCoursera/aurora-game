@@ -31,7 +31,10 @@ class TestGameState(unittest.TestCase):
             self.assertAlmostEqual(c1.demographics.total(), c2.demographics.total())
             self.assertAlmostEqual(c1.morale.value, c2.morale.value)
             self.assertAlmostEqual(c1.habitability, c2.habitability)
-            self.assertEqual(len(c1.civilian_sectors), len(c2.civilian_sectors))
+            self.assertEqual(
+                c1.private_sector.total_installations(),
+                c2.private_sector.total_installations(),
+            )
 
             # Check tech tree
             self.assertEqual(

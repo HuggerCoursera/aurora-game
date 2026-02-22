@@ -26,7 +26,7 @@ class ResearchProcessor:
             if not state.tech_tree.prerequisites_met(tech.id):
                 continue
 
-            lab_count = colony.installations.get(InstallationType.RESEARCH_LAB, 0)
+            lab_count = colony.state_installations.get(InstallationType.RESEARCH_LAB, 0)
             if lab_count <= 0:
                 continue
 
@@ -89,8 +89,8 @@ class ResearchProcessor:
                         )
                 else:
                     # Accident
-                    lab_damage = min(2, colony.installations.get(InstallationType.RESEARCH_LAB, 0))
-                    colony.installations[InstallationType.RESEARCH_LAB] -= lab_damage
+                    lab_damage = min(2, colony.state_installations.get(InstallationType.RESEARCH_LAB, 0))
+                    colony.state_installations[InstallationType.RESEARCH_LAB] -= lab_damage
                     project.discovery_progress *= 0.9
                     events.append(
                         f"Lab accident during {tech.name} research! {lab_damage} labs damaged."

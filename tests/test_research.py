@@ -17,7 +17,7 @@ class TestResearchProcessor(unittest.TestCase):
     def test_ip_accumulates(self):
         colony = self.state.colonies[0]
         colony.active_research = "efficient_extraction"
-        colony.installations[InstallationType.RESEARCH_LAB] = 10
+        colony.state_installations[InstallationType.RESEARCH_LAB] = 10
 
         random.seed(999)  # avoid accidents
         self.processor.process(self.state)
@@ -29,7 +29,7 @@ class TestResearchProcessor(unittest.TestCase):
     def test_discovery_at_threshold(self):
         colony = self.state.colonies[0]
         colony.active_research = "efficient_extraction"
-        colony.installations[InstallationType.RESEARCH_LAB] = 100  # many labs
+        colony.state_installations[InstallationType.RESEARCH_LAB] = 100  # many labs
 
         # Pre-load progress close to discovery
         tech = self.state.tech_tree.get_tech("efficient_extraction")
@@ -48,7 +48,7 @@ class TestResearchProcessor(unittest.TestCase):
     def test_refinement_increases(self):
         colony = self.state.colonies[0]
         colony.active_research = "efficient_extraction"
-        colony.installations[InstallationType.RESEARCH_LAB] = 20
+        colony.state_installations[InstallationType.RESEARCH_LAB] = 20
 
         self.state.tech_tree.projects["efficient_extraction"] = ResearchProject(
             tech_id="efficient_extraction",
@@ -69,7 +69,7 @@ class TestResearchProcessor(unittest.TestCase):
         colony = self.state.colonies[0]
         # cryogenic_processing requires advanced_metallurgy
         colony.active_research = "cryogenic_processing"
-        colony.installations[InstallationType.RESEARCH_LAB] = 10
+        colony.state_installations[InstallationType.RESEARCH_LAB] = 10
 
         random.seed(999)
         self.processor.process(self.state)
@@ -80,7 +80,7 @@ class TestResearchProcessor(unittest.TestCase):
     def test_breakthrough_seeded(self):
         colony = self.state.colonies[0]
         colony.active_research = "efficient_extraction"
-        colony.installations[InstallationType.RESEARCH_LAB] = 10
+        colony.state_installations[InstallationType.RESEARCH_LAB] = 10
 
         self.state.tech_tree.projects["efficient_extraction"] = ResearchProject(
             tech_id="efficient_extraction",
@@ -98,7 +98,7 @@ class TestResearchProcessor(unittest.TestCase):
     def test_no_labs_no_research(self):
         colony = self.state.colonies[0]
         colony.active_research = "efficient_extraction"
-        colony.installations[InstallationType.RESEARCH_LAB] = 0
+        colony.state_installations[InstallationType.RESEARCH_LAB] = 0
 
         random.seed(999)
         self.processor.process(self.state)

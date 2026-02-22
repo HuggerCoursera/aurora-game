@@ -14,7 +14,7 @@ class RefinementProcessor:
     def process(self, state: GameState) -> list[str]:
         events: list[str] = []
         for colony in state.colonies:
-            refinery_count = colony.installations.get(InstallationType.REFINERY, 0)
+            refinery_count = colony.state_installations.get(InstallationType.REFINERY, 0)
             if refinery_count <= 0:
                 continue
 

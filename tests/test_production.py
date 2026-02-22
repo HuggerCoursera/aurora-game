@@ -29,11 +29,11 @@ class TestProductionProcessor(unittest.TestCase):
         colony.build_queue = [BuildOrder(InstallationType.EXTRACTOR, count=1, progress=99.0)]
         for rt in ResourceType:
             colony.stockpile.refined[rt] = 1000.0
-        old_extractors = colony.installations[InstallationType.EXTRACTOR]
+        old_extractors = colony.state_installations[InstallationType.EXTRACTOR]
 
         self.processor.process(self.state)
         # Should have completed and added an extractor
-        self.assertGreaterEqual(colony.installations[InstallationType.EXTRACTOR], old_extractors)
+        self.assertGreaterEqual(colony.state_installations[InstallationType.EXTRACTOR], old_extractors)
 
     def test_no_resources_pauses(self):
         colony = self.state.colonies[0]
@@ -53,7 +53,7 @@ class TestProductionProcessor(unittest.TestCase):
 
     def test_no_factories_no_production(self):
         colony = self.state.colonies[0]
-        colony.installations[InstallationType.FACTORY] = 0
+        colony.state_installations[InstallationType.FACTORY] = 0
         colony.build_queue = [BuildOrder(InstallationType.EXTRACTOR, count=1)]
         for rt in ResourceType:
             colony.stockpile.refined[rt] = 1000.0

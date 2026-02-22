@@ -2,21 +2,31 @@
 
 ## Project Overview
 
-CLI space simulation game (v0.1). Player governs the state sector (military, heavy industry, research) while the civilian economy runs autonomously.
+CLI space simulation game (v0.2). Player governs the state sector (extractors, refineries, factories, labs, training centers) while a unified private economy invests autonomously in any installation type based on profitability. System-level finance allocates capital across colonies, and ships enable intra-system trade.
 
 ### Architecture
 
 - **`aurora/models/`** — Data models with `to_dict()`/`from_dict()` serialization. All enums serialize as `.name` strings.
-- **`aurora/simulation/`** — Tick processors run in fixed order: extraction → refinement → decay → economy → production → research → population. Each returns `list[str]` event messages.
+  - `colony.py` — Colony, InstallationType, Demographics, Workforce, Morale, BuildOrder, ShipBuildOrder
+  - `economy.py` — PrivateSector, PrivateInstallations, Treasury, SystemFinance, Market
+  - `ships.py` — ShipClass, ShipDesign, Ship, TradeRoute, DEFAULT_SHIP_DESIGNS
+  - `resources.py` — ResourceType, ResourceStockpile, ResourceDeposit
+- **`aurora/simulation/`** — Tick processors run in fixed order: extraction → refinement → decay → economy → shipyard → production → trade → research → population. Each returns `list[str]` event messages.
+  - `shipyard.py` — Ship construction using state + private shipyard installations
+  - `trade.py` — Intra-system trade routes, freight rate, cargo/fuel/profit
 - **`aurora/generation/`** — Procedural star system generator. Seeded RNG for determinism.
 - **`aurora/cli/`** — Command dispatch (`app.py`), implementations (`commands.py`), text tables (`display.py`).
-- **`aurora/state.py`** — `GameState` top-level container with JSON save/load.
+- **`aurora/state.py`** — `GameState` top-level container with JSON save/load. Includes `system_finance`, `ships`, `trade_routes`, `ship_designs`.
 
 ### Key Patterns
 
 - Population is millions (floats), not headcounts. `Demographics.total()` returns millions.
-- Resources have raw/refined split. Shared stockpile — state and civilian sectors both draw from it.
-- Civilian economy is autonomous: `CivilianSector` accumulates capital, builds installations when profitable, loses them when unprofitable for 10+ ticks.
+- Resources have raw/refined split. Shared stockpile — state and private sectors both draw from it.
+- **Unified private sector**: `PrivateSector` holds `PrivateInstallations` per installation type. Private sector can build any type (extractors, refineries, factories, farms, consumer factories, shipyards). Investment flows to highest risk-adjusted ROI.
+- **System-level finance**: `SystemFinance` manages a global `capital_pool` that allocates capital across colonies proportionally by risk-adjusted ROI, with flow caps and risk premium.
+- **Treasury per colony**: income tax (on wages) + corporate tax (on profits) fund state operations. Negative balance degrades state productivity and installations.
+- **Ships and trade**: `Ship` models (freighter/tanker/passenger) enable intra-system freight. Global `freight_rate` decreases with more private ships. `TradeRoute` transfers cargo between colonies.
+- **Divestment**: 30-tick grace period, then percentage-based decay (0.3%+0.05%/tick, cap 2%). 50% build cost recovered as liquidation value to system capital pool.
 - Research has refinement levels 0–100. Prototype (0) = 50% effectiveness, perfected (100) = 100%.
 - Habitability affected by extraction heat. Cryonite mining improves it, Stellarium worsens it.
 

@@ -13,7 +13,7 @@ class ProductionProcessor:
     def process(self, state: GameState) -> list[str]:
         events: list[str] = []
         for colony in state.colonies:
-            factory_count = colony.installations.get(InstallationType.FACTORY, 0)
+            factory_count = colony.state_installations.get(InstallationType.FACTORY, 0)
             if factory_count <= 0 or not colony.build_queue:
                 continue
 
@@ -69,8 +69,8 @@ class ProductionProcessor:
                 build_points -= progress_added
 
                 if order.progress >= target:
-                    colony.installations[order.installation_type] = (
-                        colony.installations.get(order.installation_type, 0) + 1
+                    colony.state_installations[order.installation_type] = (
+                        colony.state_installations.get(order.installation_type, 0) + 1
                     )
                     order.count -= 1
                     order.progress = 0.0

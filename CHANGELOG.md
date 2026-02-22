@@ -2,6 +2,37 @@
 
 All notable changes to Stellar Echoes are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+- Unified installation model: private sector can build any installation type (extractors, refineries, factories, farms, consumer factories, shipyards)
+- Colony treasury with income tax and corporate tax (0–50% rates)
+- System-wide financial sector (`SystemFinance`) with capital allocation across colonies
+- Risk-adjusted investment: capital flows proportionally to ROI with risk premium and flow caps
+- Ships: freighter, tanker, passenger classes with fuel, crew, maintenance
+- Shipyard installation type for ship construction (state + private yards contribute)
+- Intra-system trade routes with global freight rate
+- Private trade route establishment (autonomous when profitable)
+- Colony selection command (`select`)
+- Tax rate commands (`tax income`, `tax corporate`)
+- Ship and trade commands (`ships`, `trade`, `trade add`, `trade assign`, `shipbuild`)
+- System finance overview command (`finance`)
+- 78 new tests (191 total) covering private sector, treasury, system finance, divestment, ships, shipyard, trade, unified production
+
+### Changed
+- Private sector replaces old civilian sectors (agriculture/consumer goods/processing → unified `PrivateSector` with typed `PrivateInstallations`)
+- `colony.installations` renamed to `colony.state_installations` throughout
+- Divestment: percentage-based decay with 30-tick grace period (was fixed 1-per-10-ticks)
+- Liquidation: divested installations recover 50% build cost to system capital pool
+- Factory capacity shared between state and private with owner-priority + idle crossover
+- Extraction and refinement processors count both state and private installations
+- Tick pipeline expanded: extraction → refinement → decay → economy → shipyard → production → trade → research → population
+- Version bumped to v0.2
+
+### Removed
+- `CivilianSectorType` enum (AGRICULTURE, CONSUMER_GOODS, PROCESSING)
+- `CivilianSector` dataclass (replaced by `PrivateSector` + `PrivateInstallations`)
+
 ## [0.1.1] — 2026-02-20
 
 ### Fixed

@@ -90,7 +90,7 @@ class TestExtractionProcessor(unittest.TestCase):
 
     def test_no_extractors_no_mining(self):
         colony = self.state.colonies[0]
-        colony.installations[InstallationType.EXTRACTOR] = 0
+        colony.state_installations[InstallationType.EXTRACTOR] = 0
         body = self.state.system.get_body(colony.body_id)
         body.deposits = [ResourceDeposit(ResourceType.FERRITE, 5000, 0.9, 0.1)]
         old_raw = colony.stockpile.raw[ResourceType.FERRITE]
